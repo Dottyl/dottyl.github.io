@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<!-- Charm Atlas: web page shell (tools/web/shell.html), see the comment in head. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<!--
+	Страница веб-версии «Атласа чудес» (пресет «Web»: html/custom_html_shell). Godot подставляет $GODOT_…
+	при экспорте. Отличия от стандартной страницы Godot:
+	  - заставка студии dottyl без видео: неподвижный логотип (index.png — картинка boot_splash/image.web,
+	    assets/intro/web_splash.png из фирменного набора) на чёрном фоне и полоска загрузки фирменных цветов;
+	    логотип остаётся поверх игры, пока она не нарисовала первый кадр (игра зовёт window.dottylGameReady,
+	    см. main._web_splash_off), и тает за 0,25 с; до конца растворения закрывает игру от касаний;
+	  - телефон (iPhone: Safari и все браузеры на его движке): страница не прокручивается и не «пружинит»,
+	    не масштабируется щипком и двойным касанием, долгое нажатие ничего не выделяет; значок на экране
+	    «Домой» открывает игру отдельным приложением (без панелей браузера);
+	  - обходы того, чего нет у движка в браузере: экран не гаснет во время уровня (window.dottylKeepAwake),
+	    отменённое системой касание (window.dottylTouchCanceled), движение пальца не приходит в игру дважды,
+	    потерянная браузером картинка (WebGL) — понятное окно «нажми, чтобы продолжить» вместо системного
+	    сообщения по-английски, вторая вкладка с игрой не затирает прогресс первой;
+	  - экран с тройной плотностью точек рисуется как двойной (меньше памяти и нагрева, картинка чуть мягче);
+	  - сообщения — по-русски и по-английски; название вкладки — по языку браузера;
+	  - страница не для поисковиков (noindex): это сборка «попробовать», не выпуск на веб-площадке.
+	Настройки в адресе страницы (сравнить на телефоне без пересборки): ?dpr=3 — полная плотность точек;
+	?audio=sample или ?audio=stream — вся музыка и звуки одним способом (см. Audio._playback_type);
+	?lat=50 или ?lat=100 — запас звука в миллисекундах (в сборке 150: audio/driver/output_latency.web);
+	?pv=1 или ?pv=0 — включить или выключить обход ошибки WebKit с потерей картинки (iOS 17.4–18.4).
+	Проверка: tests/web_shell_test.gd (без окна) и сама сборка в браузере (build_web.ps1, tools/serve_web.ps1).
+		-->
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+		<meta name="robots" content="noindex, nofollow">
+		<meta name="theme-color" content="#000000">
+		<meta name="format-detection" content="telephone=no">
+		<!-- Значок на экране «Домой» открывает игру отдельным приложением: без панелей браузера, со своим
+		     хранилищем (Safari не сотрёт прогресс через неделю). Полоса состояния — обычная чёрная, не
+		     прозрачная: страница под неё и под вырез не заходит (обходить их самой игре в вебе нечем). -->
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black">
+		<meta id="app-title" name="apple-mobile-web-app-title" content="Charm Atlas">
+		<title>Charm Atlas</title>
+		<style>
+html, body {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	width: 100%;
+	height: 100%;
+	background-color: #000000;
+}
+
+body {
+	color: #ffffff;
+	overflow: hidden;
+	/* Телефон: страница не едет под пальцем и не «пружинит» у края. */
+	position: fixed;
+	top: 0;
+	left: 0;
+	overscroll-behavior: none;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+#canvas {
+	display: block;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	touch-action: none;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+/* Заставка dottyl: поверх холста, пока игра грузится и рисует первый кадр. */
+#splash {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 10;
+	background-color: #000000;
+	opacity: 1;
+	transition: opacity 0.25s linear;
+}
+
+#splash.leaving {
+	opacity: 0;
+}
+
+/* Картинка 1080x2340: логотип посередине, вокруг чистый чёрный. Заполняет экран по ширине (не шире 640, а на
+   низком экране — телефон боком — не шире 1,4 его высоты, чтобы логотип не упирался в полоску загрузки),
+   лишнее чёрное сверху и снизу обрезается; на очень узком экране обрезались бы бока, но логотип занимает
+   74 % ширины картинки, а экранов уже 9:26 не бывает. */
+#splash-image {
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: 100%;
+	max-width: min(640px, 140vh);
+	height: 100%;
+	transform: translateX(-50%);
+	object-fit: cover;
+	object-position: center center;
+}
+
+#splash-bar {
+	position: absolute;
+	left: 50%;
+	bottom: 16%;
+	width: 56%;
+	max-width: 300px;
+	height: 4px;
+	transform: translateX(-50%);
+	border-radius: 2px;
+	background-color: rgba(255, 255, 255, 0.14);
+	overflow: hidden;
+	visibility: hidden;
+}
+
+#splash-fill {
+	width: 0%;
+	height: 100%;
+	border-radius: 2px;
+	background: linear-gradient(90deg, #FF812F, #48C96B);
+	transition: width 0.2s linear;
+}
+
+/* Размер ещё неизвестен: полоска «дышит», а не стоит пустой. */
+#splash-bar.unknown #splash-fill {
+	width: 100%;
+	animation: splash-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes splash-pulse {
+	0%, 100% { opacity: 0.25; }
+	50% { opacity: 0.8; }
+}
+
+/* Сообщения: ошибка загрузки (на заставке) и «нажми, чтобы продолжить» (поверх игры). */
+.notice-box {
+	padding: 14px 16px;
+	border-radius: 10px;
+	background-color: #2a2228;
+	border: 1px solid #5b3943;
+	color: #f0e8e0;
+	font-family: -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif;
+	font-size: 15px;
+	line-height: 1.35;
+	text-align: center;
+}
+
+.notice-box small {
+	display: block;
+	margin-top: 8px;
+	color: #a89aa0;
+	font-size: 12px;
+	word-break: break-word;
+}
+
+#splash-notice {
+	position: absolute;
+	left: 8%;
+	right: 8%;
+	bottom: 22%;
+	display: none;
+}
+
+/* Игра остановлена (браузер сбросил картинку или игра открыта в другой вкладке): нажатие перезагружает. */
+#again {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 20;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	background-color: rgba(0, 0, 0, 0.82);
+}
+
+#again-box {
+	max-width: 420px;
+	margin: 0 8%;
+}
+
+#again-hint {
+	color: #FF812F;
+	font-size: 15px;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="splash">
+			<img id="splash-image" src="index.png" alt="dottyl" draggable="false">
+			<div id="splash-bar" class="unknown"><div id="splash-fill"></div></div>
+			<div id="splash-notice" class="notice-box"></div>
+		</div>
+
+		<div id="again">
+			<div id="again-box" class="notice-box"><span id="again-text"></span><small id="again-hint"></small></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":10585408,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+
+(function () {
+	// Сколько ждать первый кадр игры после запуска движка, прежде чем убрать заставку самим (мс).
+	const READY_FALLBACK_MS = 6000;
+	// Растворение заставки (как transition у #splash), мс.
+	const FADE_MS = 250;
+	// Не больше стольких точек холста на точку страницы. У iPhone их 3: холст 1179x2556, и каждая текстура
+	// размером с экран (запечённые слои дома и хозяйства, копия экрана для размытия) в 2,25 раза больше,
+	// чем при 2, — лишняя память и нагрев. При 2 картинка чуть мягче. Сравнить: ?dpr=3 в адресе.
+	const MAX_PIXEL_RATIO = 2;
+
+	const params = new URLSearchParams(window.location.search);
+	const agent = navigator.userAgent || '';
+	const language = (navigator.language || 'en').toLowerCase();
+	const russian = /^(ru|uk|be|kk)\b/.test(language);
+	const TEXT = russian ? {
+		title: 'Атлас чудес',
+		missing: 'Этот браузер не подходит для игры. Обнови его или открой ссылку в другом браузере.',
+		old: 'Игре нужен iOS (или Safari) 16.4 или новее. Обнови систему: Настройки › Основные › Обновление ПО.',
+		failed: 'Не получилось загрузить игру. Проверь интернет.',
+		retry: 'Нажми, чтобы попробовать ещё раз',
+		lost: 'Браузер приостановил игру. Прогресс сохранён.',
+		otherTab: 'Игра открыта в другой вкладке. Продолжить можно и здесь.',
+		tap: 'Нажми, чтобы продолжить',
+	} : {
+		title: document.title,
+		missing: 'This browser cannot run the game. Please update it or open the link in another browser.',
+		old: 'The game needs iOS (or Safari) 16.4 or newer. Please update: Settings › General › Software Update.',
+		failed: 'The game failed to load. Check your connection.',
+		retry: 'Tap to try again',
+		lost: 'The browser paused the game. Your progress is saved.',
+		otherTab: 'The game is open in another tab. You can continue here too.',
+		tap: 'Tap to continue',
+	};
+	document.title = TEXT.title;
+	document.documentElement.lang = russian ? 'ru' : 'en';
+	document.getElementById('app-title').setAttribute('content', TEXT.title);
+
+	// Настройки для игры (Audio._playback_type читает audio).
+	window.dottylOptions = { audio: (params.get('audio') || '').toLowerCase() };
+	// ?lat=N — запас звука (мс) без пересборки: движок берёт его из своих аргументов запуска раньше, чем из
+	// настроек проекта. Больше запас — музыка реже запинается на долгом кадре, но каждую порцию звука движок
+	// пересылает целым буфером (150 мс — 64 КБ 375 раз в секунду). Сравнить на телефоне: ?lat=50, ?lat=100.
+	const latency = parseInt(params.get('lat'), 10);
+	if (latency >= 20 && latency <= 255) {
+		GODOT_CONFIG.args = (GODOT_CONFIG.args || []).concat(['--audio-output-latency', String(latency)]);
+	}
+
+	const splash = document.getElementById('splash');
+	const bar = document.getElementById('splash-bar');
+	const fill = document.getElementById('splash-fill');
+	const notice = document.getElementById('splash-notice');
+	const again = document.getElementById('again');
+
+	// Версия iOS (iPhone, iPad; у Safari на Mac и iPad «как компьютер» — версия Safari, она та же).
+	// [0, 0] — не Safari и не iOS. С iOS 26 адресная строка агента застыла на «18_6» — нам этого хватает.
+	function appleVersion() {
+		let found = /\bOS (\d+)_(\d+)/.exec(agent);
+		if (!found && /Safari\//.test(agent) && !/Chrome\/|Chromium\/|Android/.test(agent)) {
+			found = /\bVersion\/(\d+)\.(\d+)/.exec(agent);
+		}
+		return found ? [parseInt(found[1], 10), parseInt(found[2], 10)] : [0, 0];
+	}
+	const apple = appleVersion();
+
+	// --- Плотность точек ----------------------------------------------------------------------------------
+	// Движок каждый кадр читает window.devicePixelRatio (index.js: getPixelRatio) — подменяем его значение.
+	// Касания не страдают: движок пересчитывает их через отношение размеров холста.
+	(function capPixelRatio() {
+		let cap = parseFloat(params.get('dpr'));
+		if (!(cap >= 1 && cap <= 4)) {
+			cap = MAX_PIXEL_RATIO;
+		}
+		if ((window.devicePixelRatio || 1) <= cap) {
+			return;
+		}
+		try {
+			Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => cap });
+		} catch (err) {
+			try {
+				window.devicePixelRatio = cap;
+			} catch (err2) {
+				// Не дали подменить — рисуем в полной плотности, как раньше.
+			}
+		}
+	}());
+
+	// --- Ошибка WebKit с потерей картинки (iOS 17.4–18.4) --------------------------------------------------
+	// WebKit 286297: шейдер с «flat»-переменными (они есть в 2D-шейдере Godot) ронял WebGL на iPhone, пока
+	// браузер подгонял их под правило «значение берётся из последней вершины»; исправлено в iOS 18.5. Обход из
+	// того же отчёта: сказать, что нам годится первая вершина (у Godot эти значения одинаковы для всех вершин
+	// фигуры — картинка та же). Включаем только на затронутых версиях; ?pv=1 / ?pv=0 — принудительно.
+	(function provokingVertex() {
+		const flag = params.get('pv');
+		const affected = (apple[0] === 17 && apple[1] >= 4) || (apple[0] === 18 && apple[1] < 5);
+		if (flag === '0' || (flag !== '1' && !affected)) {
+			return;
+		}
+		const original = HTMLCanvasElement.prototype.getContext;
+		HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+			const context = original.call(this, type, ...rest);
+			if (context && type === 'webgl2') {
+				try {
+					const ext = context.getExtension('WEBGL_provoking_vertex');
+					if (ext) {
+						ext.provokingVertexWEBGL(ext.FIRST_VERTEX_CONVENTION_WEBGL);
+					}
+				} catch (err) {
+					// Нет расширения — как раньше.
+				}
+			}
+			return context;
+		};
+	}());
+
+	// --- Телефон: никаких жестов браузера поверх игры ---------------------------------------------------
+	// Касания по холсту Godot уже забирает сам (preventDefault в его обработчиках). Здесь — всё остальное:
+	// щипок (у Safari свои события gesture*), прокрутка и «потянуть, чтобы обновить» вне холста (заставка),
+	// двойное касание, меню долгого нажатия.
+	function stop(evt) {
+		if (evt.cancelable) {
+			evt.preventDefault();
+		}
+	}
+	['gesturestart', 'gesturechange', 'gestureend'].forEach((name) => {
+		document.addEventListener(name, stop, { passive: false });
+	});
+	document.addEventListener('touchmove', stop, { passive: false });
+	document.addEventListener('dblclick', stop, { passive: false });
+	document.addEventListener('contextmenu', stop);
+	document.addEventListener('selectstart', stop);
+	// После поворота Safari иногда оставляет страницу сдвинутой: возвращаем в начало.
+	function resetScroll() {
+		if (window.scrollX !== 0 || window.scrollY !== 0) {
+			window.scrollTo(0, 0);
+		}
+	}
+	window.addEventListener('resize', resetScroll);
+	window.addEventListener('orientationchange', () => setTimeout(resetScroll, 300));
+
+	// Движение пальца браузер присылает дважды: touchmove и pointermove. Движок из второго делает ещё одно
+	// «движение мыши» (index.js: _godot_js_input_mouse_move_cb, без проверки, чей это указатель), и списки под
+	// пальцем прокручиваются вдвое быстрее. Палец игре уже пришёл через touchmove — его pointermove не нужен.
+	window.addEventListener('pointermove', (evt) => {
+		if (evt.pointerType === 'touch') {
+			evt.stopImmediatePropagation();
+		}
+	}, true);
+
+	// Касание отменила система (звонок, системный жест): движок в браузере не отличает это от обычного
+	// отпускания пальца. Запоминаем время — поле спросит и вернёт товар на место (BoardView._web_touch_canceled).
+	window.dottylTouchCanceled = 0;
+	window.addEventListener('touchcancel', () => {
+		window.dottylTouchCanceled = Date.now();
+	}, true);
+
+	// Просим браузер не стирать сохранение при нехватке места (может и отказать — не страшно). Firefox на это
+	// спрашивает игрока окном — там не просим.
+	if (!/Firefox\//.test(agent) && navigator.storage && navigator.storage.persist) {
+		navigator.storage.persist().catch(() => {});
+	}
+
+	// --- Экран не гаснет во время уровня ------------------------------------------------------------------
+	// У движка в браузере «не гасить экран» пусто; игра зовёт window.dottylKeepAwake(true/false) (main._process).
+	// Браузер сам снимает запрет, когда страницу скрыли, — берём снова при возврате; отказал (режим
+	// энергосбережения, нужен жест) — пробуем снова при следующем касании.
+	let wakeWanted = false;
+	let wakeLock = null;
+	let wakeBusy = false;
+	async function applyWake() {
+		if (!('wakeLock' in navigator) || wakeBusy) {
+			return;
+		}
+		wakeBusy = true;
+		try {
+			if (wakeWanted && !wakeLock && document.visibilityState === 'visible') {
+				const lock = await navigator.wakeLock.request('screen');
+				lock.addEventListener('release', () => {
+					if (wakeLock === lock) {
+						wakeLock = null;
+					}
+				});
+				wakeLock = lock;
+			}
+			if (!wakeWanted && wakeLock) {
+				const lock = wakeLock;
+				wakeLock = null;
+				await lock.release();
+			}
+		} catch (err) {
+			// Отказ — не ошибка игры.
+		}
+		wakeBusy = false;
+	}
+	window.dottylKeepAwake = (on) => {
+		wakeWanted = !!on;
+		applyWake();
+	};
+	document.addEventListener('visibilitychange', applyWake);
+	document.addEventListener('touchend', applyWake, true);
+
+	// --- Игра остановлена: «нажми, чтобы продолжить» -------------------------------------------------------
+	let againShown = false;
+	// Под этим окном игра стоит: движок каждый кадр заново просит у браузера следующий (index.js берёт
+	// requestAnimationFrame по имени при каждом вызове) — пока окно показано, кадр ему не отдаём. Иначе игра
+	// шла бы под окном: старая вкладка успела бы сохранить своё (хозяйство с работником сохраняет раз в
+	// секунду) и затереть прогресс новой, а время уровня истекло бы за закрытым экраном.
+	const nativeFrame = window.requestAnimationFrame.bind(window);
+	window.requestAnimationFrame = (callback) => nativeFrame((time) => {
+		if (!againShown) {
+			callback(time);
+		}
+	});
+	function askReload(text) {
+		if (againShown) {
+			return;
+		}
+		againShown = true;
+		document.getElementById('again-text').textContent = text;
+		document.getElementById('again-hint').textContent = TEXT.tap;
+		again.style.display = 'flex';
+		let going = false;
+		const reload = () => {
+			if (!going) {
+				going = true;
+				window.location.reload();
+			}
+		};
+		// Не сразу: палец, который сейчас на экране, не должен перезагрузить страницу своим отпусканием.
+		setTimeout(() => {
+			again.addEventListener('click', reload);
+			again.addEventListener('touchend', reload);
+		}, 400);
+	}
+
+	// Браузер сбросил картинку игры (WebGL): после долгого фона или при нехватке памяти. Движок вернуть её
+	// не умеет и показывает системное окно по-английски — перехватываем раньше него (наш обработчик стоит на
+	// окне и ловит событие по пути к холсту) и показываем своё. Сохранение уже записано: игра пишет его сразу.
+	window.addEventListener('webglcontextlost', (evt) => {
+		evt.preventDefault();
+		evt.stopImmediatePropagation();
+		askReload(TEXT.lost);
+	}, true);
+
+	// Игру открыли ещё раз в другой вкладке: старая вкладка читала сохранение только при запуске и своим
+	// следующим сохранением затёрла бы новый прогресс. Старшая вкладка останавливается (askReload замораживает
+	// игру); нажатие перезагружает её — и она продолжает уже с последнего сохранения.
+	if ('BroadcastChannel' in window) {
+		try {
+			const channel = new BroadcastChannel('dottyl-charm-atlas');
+			const born = Date.now() + Math.random();
+			channel.onmessage = (evt) => {
+				if (evt.data && evt.data.born > born) {
+					askReload(TEXT.otherTab);
+				}
+			};
+			channel.postMessage({ born: born });
+		} catch (err) {
+			// Нет канала — живём без этой страховки.
+		}
+	}
+
+	// --- Заставка -----------------------------------------------------------------------------------------
+	let splashGone = false;
+	let failed = false;
+	// Идёт загрузка (до запуска движка): ошибки загрузчика ловим только в это время.
+	let starting = true;
+
+	function hideSplash() {
+		if (splashGone || failed) {
+			return;
+		}
+		splashGone = true;
+		splash.classList.add('leaving');
+		// До конца растворения заставка закрывает игру от касаний: палец, который ещё на экране, не нажмёт
+		// то, что под ним.
+		setTimeout(() => splash.remove(), FADE_MS + 50);
+	}
+
+	// Игра нарисовала первый кадр (main._web_splash_off).
+	window.dottylGameReady = hideSplash;
+
+	function setProgress(current, total) {
+		if (failed) {
+			return;
+		}
+		bar.style.visibility = 'visible';
+		if (current > 0 && total > 0 && current < total) {
+			bar.classList.remove('unknown');
+			fill.style.width = `${Math.min(100, Math.round(current / total * 100))}%`;
+		} else {
+			// Размер неизвестен или всё скачано, а движок ещё запускается: полоска «дышит».
+			bar.classList.add('unknown');
+			fill.style.width = '';
+		}
+	}
+
+	// Сообщение на заставке. retry — загрузка оборвалась: нажатие перезагружает страницу (у значка на экране
+	// «Домой» нет ни кнопки «обновить», ни жеста для этого).
+	function showFailure(text, err, retry) {
+		failed = true;
+		console.error(err);
+		bar.style.visibility = 'hidden';
+		while (notice.lastChild) {
+			notice.removeChild(notice.lastChild);
+		}
+		notice.appendChild(document.createTextNode(text));
+		let detail = '';
+		if (err instanceof Error) {
+			detail = err.message;
+		} else if (typeof err === 'string') {
+			detail = err;
+		}
+		if (detail) {
+			const small = document.createElement('small');
+			small.appendChild(document.createTextNode(detail));
+			notice.appendChild(small);
+		}
+		if (retry) {
+			const hint = document.createElement('small');
+			hint.style.color = '#FF812F';
+			hint.style.fontSize = '15px';
+			hint.appendChild(document.createTextNode(TEXT.retry));
+			notice.appendChild(hint);
+			let going = false;
+			const reload = () => {
+				if (failed && !going) {
+					going = true;
+					window.location.reload();
+				}
+			};
+			// Не сразу: палец, который сейчас на экране, не должен перезагрузить страницу своим отпусканием.
+			setTimeout(() => {
+				splash.addEventListener('click', reload);
+				splash.addEventListener('touchend', reload);
+			}, 400);
+		}
+		notice.style.display = 'block';
+	}
+
+	// Safari (и iOS, где все браузеры на его движке) старше 16.4 сборку не запустит (движок собран с командами,
+	// которых там нет): полоска загрузки стояла бы вечно — говорим сразу.
+	if (apple[0] > 0 && (apple[0] < 16 || (apple[0] === 16 && apple[1] < 4))) {
+		showFailure(TEXT.old, `Safari / iOS ${apple[0]}.${apple[1]}`, false);
+		return;
+	}
+
+	// Файл движка не загрузился совсем.
+	if (typeof Engine === 'undefined') {
+		showFailure(TEXT.failed, 'index.js', true);
+		return;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+	if (missing.length !== 0) {
+		showFailure(TEXT.missing, missing.join(', '), false);
+		return;
+	}
+
+	// Обрыв загрузки посреди файла загрузчик движка никому не сообщает (его обещание просто остаётся без
+	// ответа или падает без обработчика) — логотип висел бы вечно. Такие ошибки доходят сюда.
+	window.addEventListener('unhandledrejection', (evt) => {
+		if (starting && !failed) {
+			showFailure(TEXT.failed, evt.reason, true);
+		}
+	});
+
+	const engine = new Engine(GODOT_CONFIG);
+	setProgress(0, 0);
+	engine.startGame({
+		'onProgress': setProgress,
+	}).then(() => {
+		// Движок запущен, игра строит первый экран. Она сама скажет, когда нарисует его; это запас на случай,
+		// если не скажет. Сообщение об ошибке, если оно успело появиться, было не про нас: игра запустилась.
+		starting = false;
+		failed = false;
+		notice.style.display = 'none';
+		bar.style.visibility = 'hidden';
+		setTimeout(hideSplash, READY_FALLBACK_MS);
+	}, (err) => {
+		starting = false;
+		showFailure(TEXT.failed, err, true);
+	});
+}());
+		</script>
+	</body>
+</html>
+
