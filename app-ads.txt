@@ -1,2 +1,1 @@
-# Строку ниже выдаёт AdMob (Приложения → app-ads.txt), подставить свой номер издателя.
-# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+google.com, pub-3452446202656209, DIRECT, f08c47fec0942fa0
