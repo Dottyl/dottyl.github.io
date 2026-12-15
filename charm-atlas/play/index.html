@@ -3,6 +3,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
+		<script>window.dottylAssetVersions={"index.pck":"b4d069fede","index.wasm":"fc74679e3b","index.audio.worklet.js":"5b476a9c9c","index.audio.position.worklet.js":"aa627068bb"};</script>
 		<!--
 	Страница веб-версии «Атласа чудес» (пресет «Web»: html/custom_html_shell). Godot подставляет $GODOT_…
 	при экспорте. Отличия от стандартной страницы Godot:
@@ -27,6 +28,9 @@
 	Проверка: tests/web_shell_test.gd (без окна) и сама сборка в браузере (build_web.ps1, tools/serve_web.ps1).
 		-->
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+		<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+		<meta http-equiv="Pragma" content="no-cache">
+		<meta http-equiv="Expires" content="0">
 		<meta name="robots" content="noindex, nofollow">
 		<meta name="theme-color" content="#000000">
 		<meta name="format-detection" content="telephone=no">
@@ -194,8 +198,8 @@ body {
 	font-size: 15px;
 }
 		</style>
-		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
-<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png?v=72d7726869" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png?v=e2347f316f"/>
 
 	</head>
 	<body>
@@ -208,7 +212,7 @@ body {
 		</noscript>
 
 		<div id="splash">
-			<img id="splash-image" src="index.png" alt="dottyl" draggable="false">
+			<img id="splash-image" src="index.png?v=c1ad321d45" alt="dottyl" draggable="false">
 			<div id="splash-bar" class="unknown"><div id="splash-fill"></div></div>
 			<div id="splash-notice" class="notice-box"></div>
 		</div>
@@ -217,9 +221,136 @@ body {
 			<div id="again-box" class="notice-box"><span id="again-text"></span><small id="again-hint"></small></div>
 		</div>
 
-		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29467696,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+(function () {
+	// Версии ресурсов подставляет build_web.ps1: новые index.pck и ворклеты не залипают в кэше Brave и Safari,
+	// а неизменившийся index.wasm берётся из кэша браузера мгновенно.
+	const versions = window.dottylAssetVersions || null;
+	function versionedUrl(raw) {
+		if (!versions || typeof raw !== 'string') {
+			return raw;
+		}
+		const clean = raw.split('?')[0].split('#')[0];
+		const base = clean.slice(clean.lastIndexOf('/') + 1);
+		const ver = versions[base];
+		if (!ver || raw.indexOf('v=') !== -1) {
+			return raw;
+		}
+		return raw + (raw.indexOf('?') === -1 ? '?v=' : '&v=') + ver;
+	}
+	if (typeof window.fetch === 'function') {
+		const origFetch = window.fetch.bind(window);
+		window.fetch = function (input, init) {
+			if (typeof input === 'string') {
+				return origFetch(versionedUrl(input), init);
+			}
+			return origFetch(input, init);
+		};
+	}
+	if (typeof AudioWorklet !== 'undefined' && AudioWorklet.prototype && AudioWorklet.prototype.addModule) {
+		const origAddModule = AudioWorklet.prototype.addModule;
+		AudioWorklet.prototype.addModule = function (moduleURL, options) {
+			return origAddModule.call(this, versionedUrl(moduleURL), options);
+		};
+	}
+
+	// iPhone Safari: беззвучный рычажок / колокольчик по умолчанию глушит WebAudio (категория ambient).
+	// Режим playback включает звук игры как у видео и нативных игр, сохраняя работу кнопок громкости.
+	function ensurePlaybackSession() {
+		if (navigator.audioSession) {
+			try {
+				if (navigator.audioSession.type !== 'playback') {
+					navigator.audioSession.type = 'playback';
+				}
+			} catch (err) {}
+		}
+	}
+	ensurePlaybackSession();
+
+	// Safari WebKit разблокирует AudioContext надёжно только на touchend / pointerup / click,
+	// а Godot зовёт resume только на touchstart и вызывает preventDefault (блокируя click).
+	const contexts = [];
+	const NativeAC = window.AudioContext || window.webkitAudioContext;
+	if (NativeAC) {
+		const WrappedAC = function (opts) {
+			const ctx = opts !== undefined ? new NativeAC(opts) : new NativeAC();
+			contexts.push(ctx);
+			return ctx;
+		};
+		WrappedAC.prototype = NativeAC.prototype;
+		try {
+			Object.setPrototypeOf(WrappedAC, NativeAC);
+		} catch (err) {}
+		if ('AudioContext' in window) {
+			window.AudioContext = WrappedAC;
+		}
+		if ('webkitAudioContext' in window) {
+			window.webkitAudioContext = WrappedAC;
+		}
+	}
+
+	let htmlAudioUnlocked = false;
+	const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+	function unlockAllAudio() {
+		if (document.hidden) {
+			return;
+		}
+		ensurePlaybackSession();
+		if (!htmlAudioUnlocked && typeof Audio !== 'undefined') {
+			htmlAudioUnlocked = true;
+			try {
+				const tag = new Audio(SILENT_WAV);
+				tag.volume = 0.01;
+				tag.setAttribute('playsinline', '');
+				const p = tag.play();
+				if (p && p.catch) {
+					p.catch(() => { htmlAudioUnlocked = false; });
+				}
+			} catch (err) {}
+		}
+		for (let i = 0; i < contexts.length; i++) {
+			const ctx = contexts[i];
+			if (!ctx || ctx.state === 'closed') {
+				continue;
+			}
+			if (ctx.state !== 'running') {
+				try {
+					const r = ctx.resume();
+					if (r && r.catch) {
+						r.catch(() => {});
+					}
+				} catch (err) {}
+				try {
+					const buf = ctx.createBuffer(1, 1, 22050);
+					const src = ctx.createBufferSource();
+					src.buffer = buf;
+					src.connect(ctx.destination);
+					src.start(0);
+				} catch (err) {}
+			}
+		}
+		const cnv = document.getElementById('canvas');
+		if (cnv && document.activeElement !== cnv) {
+			try {
+				cnv.focus({ preventScroll: true });
+			} catch (err) {
+				try { cnv.focus(); } catch (err2) {}
+			}
+		}
+	}
+	['touchstart', 'touchend', 'pointerup', 'mousedown', 'click', 'keydown'].forEach((ev) => {
+		window.addEventListener(ev, unlockAllAudio, true);
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) {
+			ensurePlaybackSession();
+		}
+	});
+}());
+		</script>
+		<script src="index.js?v=fe15240e65"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":28096752,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 
 (function () {
@@ -294,6 +425,7 @@ const GODOT_THREADS_ENABLED = false;
 		if (!(cap >= 1 && cap <= 4)) {
 			cap = MAX_PIXEL_RATIO;
 		}
+		window.dottylMaxDpr = cap;
 		if ((window.devicePixelRatio || 1) <= cap) {
 			return;
 		}
@@ -497,7 +629,13 @@ const GODOT_THREADS_ENABLED = false;
 		splash.classList.add('leaving');
 		// До конца растворения заставка закрывает игру от касаний: палец, который ещё на экране, не нажмёт
 		// то, что под ним.
-		setTimeout(() => splash.remove(), FADE_MS + 50);
+		setTimeout(() => {
+			splash.remove();
+			const cnv = document.getElementById('canvas');
+			if (cnv) {
+				try { cnv.focus({ preventScroll: true }); } catch (err) {}
+			}
+		}, FADE_MS + 50);
 	}
 
 	// Игра нарисовала первый кадр (main._web_splash_off).
