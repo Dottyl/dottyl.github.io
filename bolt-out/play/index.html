@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<!-- Bolt Out: web page shell (tools/web/shell.html). -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<script>window.dottylAssetVersions={"index.pck":"1c092ddb9b","index.wasm":"fc74679e3b","index.audio.worklet.js":"5b476a9c9c","index.audio.position.worklet.js":"aa627068bb"};</script>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+		<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+		<meta http-equiv="Pragma" content="no-cache">
+		<meta http-equiv="Expires" content="0">
+		<meta name="robots" content="noindex, nofollow">
+		<meta name="theme-color" content="#000000">
+		<meta name="format-detection" content="telephone=no">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black">
+		<meta id="app-title" name="apple-mobile-web-app-title" content="Bolt Out">
+		<title>Bolt Out</title>
+		<style>
+html, body {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	width: 100%;
+	height: 100%;
+	background-color: #000000;
+}
+
+body {
+	color: #ffffff;
+	overflow: hidden;
+	position: fixed;
+	top: 0;
+	left: 0;
+	overscroll-behavior: none;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+#canvas {
+	display: block;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	touch-action: none;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#splash {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 10;
+	background-color: #000000;
+	opacity: 1;
+	transition: opacity 0.25s linear;
+}
+
+#splash.leaving {
+	opacity: 0;
+}
+
+#splash-image {
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: 100%;
+	max-width: min(640px, 140vh);
+	height: 100%;
+	transform: translateX(-50%);
+	object-fit: cover;
+	object-position: center center;
+}
+
+#splash-bar {
+	position: absolute;
+	left: 50%;
+	bottom: 16%;
+	width: 56%;
+	max-width: 300px;
+	height: 4px;
+	transform: translateX(-50%);
+	border-radius: 2px;
+	background-color: rgba(255, 255, 255, 0.14);
+	overflow: hidden;
+	visibility: hidden;
+}
+
+#splash-fill {
+	width: 0%;
+	height: 100%;
+	border-radius: 2px;
+	background: linear-gradient(90deg, #4df2ff, #ffd859);
+	transition: width 0.2s linear;
+}
+
+#splash-bar.unknown #splash-fill {
+	width: 100%;
+	animation: splash-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes splash-pulse {
+	0%, 100% { opacity: 0.25; }
+	50% { opacity: 0.8; }
+}
+
+.notice-box {
+	padding: 14px 16px;
+	border-radius: 10px;
+	background-color: #101726;
+	border: 1px solid #2c4a6b;
+	color: #f0f4ff;
+	font-family: -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif;
+	font-size: 15px;
+	line-height: 1.35;
+	text-align: center;
+}
+
+.notice-box small {
+	display: block;
+	margin-top: 8px;
+	color: #9bb0cc;
+	font-size: 12px;
+	word-break: break-word;
+}
+
+#splash-notice {
+	position: absolute;
+	left: 8%;
+	right: 8%;
+	bottom: 22%;
+	display: none;
+}
+
+#again {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 20;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	background-color: rgba(0, 0, 0, 0.82);
+}
+
+#again-box {
+	max-width: 420px;
+	margin: 0 8%;
+}
+
+#again-hint {
+	color: #4df2ff;
+	font-size: 15px;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png?v=2a2536cf7d" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png?v=871833cf39"/>
+
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="splash">
+			<img id="splash-image" src="index.png?v=c1ad321d45" alt="dottyl" draggable="false">
+			<div id="splash-bar" class="unknown"><div id="splash-fill"></div></div>
+			<div id="splash-notice" class="notice-box"></div>
+		</div>
+
+		<div id="again">
+			<div id="again-box" class="notice-box"><span id="again-text"></span><small id="again-hint"></small></div>
+		</div>
+
+		<script>
+(function () {
+	const versions = window.dottylAssetVersions || null;
+	function versionedUrl(raw) {
+		if (!versions || typeof raw !== 'string') {
+			return raw;
+		}
+		const clean = raw.split('?')[0].split('#')[0];
+		const base = clean.slice(clean.lastIndexOf('/') + 1);
+		const ver = versions[base];
+		if (!ver || raw.indexOf('v=') !== -1) {
+			return raw;
+		}
+		return raw + (raw.indexOf('?') === -1 ? '?v=' : '&v=') + ver;
+	}
+	if (typeof window.fetch === 'function') {
+		const origFetch = window.fetch.bind(window);
+		window.fetch = function (input, init) {
+			if (typeof input === 'string') {
+				return origFetch(versionedUrl(input), init);
+			}
+			return origFetch(input, init);
+		};
+	}
+	if (typeof AudioWorklet !== 'undefined' && AudioWorklet.prototype && AudioWorklet.prototype.addModule) {
+		const origAddModule = AudioWorklet.prototype.addModule;
+		AudioWorklet.prototype.addModule = function (moduleURL, options) {
+			return origAddModule.call(this, versionedUrl(moduleURL), options);
+		};
+	}
+
+	function ensurePlaybackSession() {
+		if (navigator.audioSession) {
+			try {
+				if (navigator.audioSession.type !== 'playback') {
+					navigator.audioSession.type = 'playback';
+				}
+			} catch (err) {}
+		}
+	}
+	ensurePlaybackSession();
+
+	const contexts = [];
+	const NativeAC = window.AudioContext || window.webkitAudioContext;
+	if (NativeAC) {
+		const WrappedAC = function (opts) {
+			const ctx = opts !== undefined ? new NativeAC(opts) : new NativeAC();
+			contexts.push(ctx);
+			return ctx;
+		};
+		WrappedAC.prototype = NativeAC.prototype;
+		try {
+			Object.setPrototypeOf(WrappedAC, NativeAC);
+		} catch (err) {}
+		if ('AudioContext' in window) {
+			window.AudioContext = WrappedAC;
+		}
+		if ('webkitAudioContext' in window) {
+			window.webkitAudioContext = WrappedAC;
+		}
+	}
+
+	let htmlAudioUnlocked = false;
+	const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+	function unlockAllAudio() {
+		if (document.hidden) {
+			return;
+		}
+		ensurePlaybackSession();
+		if (!htmlAudioUnlocked && typeof Audio !== 'undefined') {
+			htmlAudioUnlocked = true;
+			try {
+				const tag = new Audio(SILENT_WAV);
+				tag.volume = 0.01;
+				tag.setAttribute('playsinline', '');
+				const p = tag.play();
+				if (p && p.catch) {
+					p.catch(() => { htmlAudioUnlocked = false; });
+				}
+			} catch (err) {}
+		}
+		for (let i = 0; i < contexts.length; i++) {
+			const ctx = contexts[i];
+			if (!ctx || ctx.state === 'closed') {
+				continue;
+			}
+			if (ctx.state !== 'running') {
+				try {
+					const r = ctx.resume();
+					if (r && r.catch) {
+						r.catch(() => {});
+					}
+				} catch (err) {}
+				try {
+					const buf = ctx.createBuffer(1, 1, 22050);
+					const src = ctx.createBufferSource();
+					src.buffer = buf;
+					src.connect(ctx.destination);
+					src.start(0);
+				} catch (err) {}
+			}
+		}
+		const cnv = document.getElementById('canvas');
+		if (cnv && document.activeElement !== cnv) {
+			try {
+				cnv.focus({ preventScroll: true });
+			} catch (err) {
+				try { cnv.focus(); } catch (err2) {}
+			}
+		}
+	}
+	['touchstart', 'touchend', 'pointerup', 'mousedown', 'click', 'keydown'].forEach((ev) => {
+		window.addEventListener(ev, unlockAllAudio, true);
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) {
+			ensurePlaybackSession();
+		}
+	});
+}());
+		</script>
+		<script src="index.js?v=fe15240e65"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12915088,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+
+(function () {
+	const READY_FALLBACK_MS = 6000;
+	const FADE_MS = 250;
+	const MAX_PIXEL_RATIO = 2;
+
+	const params = new URLSearchParams(window.location.search);
+	const agent = navigator.userAgent || '';
+	const language = (navigator.language || 'en').toLowerCase();
+	const russian = /^(ru|uk|be|kk)\b/.test(language);
+	const TEXT = russian ? {
+		title: 'Bolt Out',
+		missing: 'Этот браузер не подходит для игры. Обнови его или открой ссылку в другом браузере.',
+		old: 'Игре нужен iOS (или Safari) 16.4 или новее. Обнови систему: Настройки › Основные › Обновление ПО.',
+		failed: 'Не получилось загрузить игру. Проверь интернет.',
+		retry: 'Нажми, чтобы попробовать ещё раз',
+		lost: 'Браузер приостановил игру. Прогресс сохранён.',
+		otherTab: 'Игра открыта в другой вкладке. Продолжить можно и здесь.',
+		tap: 'Нажми, чтобы продолжить',
+	} : {
+		title: document.title,
+		missing: 'This browser cannot run the game. Please update it or open the link in another browser.',
+		old: 'The game needs iOS (or Safari) 16.4 or newer. Please update: Settings › General › Software Update.',
+		failed: 'The game failed to load. Check your connection.',
+		retry: 'Tap to try again',
+		lost: 'The browser paused the game. Your progress is saved.',
+		otherTab: 'The game is open in another tab. You can continue here too.',
+		tap: 'Tap to continue',
+	};
+	document.title = TEXT.title;
+	document.documentElement.lang = russian ? 'ru' : 'en';
+	document.getElementById('app-title').setAttribute('content', TEXT.title);
+
+	window.dottylOptions = { audio: (params.get('audio') || '').toLowerCase() };
+	const latency = parseInt(params.get('lat'), 10);
+	if (latency >= 20 && latency <= 255) {
+		GODOT_CONFIG.args = (GODOT_CONFIG.args || []).concat(['--audio-output-latency', String(latency)]);
+	}
+
+	const splash = document.getElementById('splash');
+	const bar = document.getElementById('splash-bar');
+	const fill = document.getElementById('splash-fill');
+	const notice = document.getElementById('splash-notice');
+	const again = document.getElementById('again');
+
+	function appleVersion() {
+		let found = /\bOS (\d+)_(\d+)/.exec(agent);
+		if (!found && /Safari\//.test(agent) && !/Chrome\/|Chromium\/|Android/.test(agent)) {
+			found = /\bVersion\/(\d+)\.(\d+)/.exec(agent);
+		}
+		return found ? [parseInt(found[1], 10), parseInt(found[2], 10)] : [0, 0];
+	}
+	const apple = appleVersion();
+
+	(function capPixelRatio() {
+		let cap = parseFloat(params.get('dpr'));
+		if (!(cap >= 1 && cap <= 4)) {
+			cap = MAX_PIXEL_RATIO;
+		}
+		window.dottylMaxDpr = cap;
+		if ((window.devicePixelRatio || 1) <= cap) {
+			return;
+		}
+		try {
+			Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => cap });
+		} catch (err) {
+			try { window.devicePixelRatio = cap; } catch (err2) {}
+		}
+	}());
+
+	(function provokingVertex() {
+		const flag = params.get('pv');
+		const affected = (apple[0] === 17 && apple[1] >= 4) || (apple[0] === 18 && apple[1] < 5);
+		if (flag === '0' || (flag !== '1' && !affected)) {
+			return;
+		}
+		const original = HTMLCanvasElement.prototype.getContext;
+		HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+			const context = original.call(this, type, ...rest);
+			if (context && type === 'webgl2') {
+				try {
+					const ext = context.getExtension('WEBGL_provoking_vertex');
+					if (ext) {
+						ext.provokingVertexWEBGL(ext.FIRST_VERTEX_CONVENTION_WEBGL);
+					}
+				} catch (err) {}
+			}
+			return context;
+		};
+	}());
+
+	function stop(evt) {
+		if (evt.cancelable) {
+			evt.preventDefault();
+		}
+	}
+	['gesturestart', 'gesturechange', 'gestureend'].forEach((name) => {
+		document.addEventListener(name, stop, { passive: false });
+	});
+	document.addEventListener('touchmove', stop, { passive: false });
+	document.addEventListener('dblclick', stop, { passive: false });
+	document.addEventListener('contextmenu', stop);
+	document.addEventListener('selectstart', stop);
+	function resetScroll() {
+		if (window.scrollX !== 0 || window.scrollY !== 0) {
+			window.scrollTo(0, 0);
+		}
+	}
+	window.addEventListener('resize', resetScroll);
+	window.addEventListener('orientationchange', () => setTimeout(resetScroll, 300));
+
+	window.addEventListener('pointermove', (evt) => {
+		if (evt.pointerType === 'touch') {
+			evt.stopImmediatePropagation();
+		}
+	}, true);
+
+	window.dottylTouchCanceled = 0;
+	window.addEventListener('touchcancel', () => {
+		window.dottylTouchCanceled = Date.now();
+	}, true);
+
+	if (!/Firefox\//.test(agent) && navigator.storage && navigator.storage.persist) {
+		navigator.storage.persist().catch(() => {});
+	}
+
+	let wakeWanted = false;
+	let wakeLock = null;
+	let wakeBusy = false;
+	async function applyWake() {
+		if (!('wakeLock' in navigator) || wakeBusy) {
+			return;
+		}
+		wakeBusy = true;
+		try {
+			if (wakeWanted && !wakeLock && document.visibilityState === 'visible') {
+				const lock = await navigator.wakeLock.request('screen');
+				lock.addEventListener('release', () => {
+					if (wakeLock === lock) { wakeLock = null; }
+				});
+				wakeLock = lock;
+			}
+			if (!wakeWanted && wakeLock) {
+				const lock = wakeLock;
+				wakeLock = null;
+				await lock.release();
+			}
+		} catch (err) {}
+		wakeBusy = false;
+	}
+	window.dottylKeepAwake = (on) => {
+		wakeWanted = !!on;
+		applyWake();
+	};
+	document.addEventListener('visibilitychange', applyWake);
+	document.addEventListener('touchend', applyWake, true);
+
+	let againShown = false;
+	const nativeFrame = window.requestAnimationFrame.bind(window);
+	window.requestAnimationFrame = (callback) => nativeFrame((time) => {
+		if (!againShown) {
+			callback(time);
+		}
+	});
+	function askReload(text) {
+		if (againShown) {
+			return;
+		}
+		againShown = true;
+		document.getElementById('again-text').textContent = text;
+		document.getElementById('again-hint').textContent = TEXT.tap;
+		again.style.display = 'flex';
+		let going = false;
+		const reload = () => {
+			if (!going) {
+				going = true;
+				window.location.reload();
+			}
+		};
+		setTimeout(() => {
+			again.addEventListener('click', reload);
+			again.addEventListener('touchend', reload);
+		}, 400);
+	}
+
+	window.addEventListener('webglcontextlost', (evt) => {
+		evt.preventDefault();
+		evt.stopImmediatePropagation();
+		askReload(TEXT.lost);
+	}, true);
+
+	if ('BroadcastChannel' in window) {
+		try {
+			const channel = new BroadcastChannel('dottyl-bolt-out');
+			const born = Date.now() + Math.random();
+			channel.onmessage = (evt) => {
+				if (evt.data && evt.data.born > born) {
+					askReload(TEXT.otherTab);
+				}
+			};
+			channel.postMessage({ born: born });
+		} catch (err) {}
+	}
+
+	let splashGone = false;
+	let failed = false;
+	let starting = true;
+
+	function hideSplash() {
+		if (splashGone || failed) {
+			return;
+		}
+		splashGone = true;
+		splash.classList.add('leaving');
+		setTimeout(() => {
+			splash.remove();
+			const cnv = document.getElementById('canvas');
+			if (cnv) {
+				try { cnv.focus({ preventScroll: true }); } catch (err) {}
+			}
+		}, FADE_MS + 50);
+	}
+
+	window.dottylGameReady = hideSplash;
+
+	function setProgress(current, total) {
+		if (failed) {
+			return;
+		}
+		bar.style.visibility = 'visible';
+		if (current > 0 && total > 0 && current < total) {
+			bar.classList.remove('unknown');
+			fill.style.width = `${Math.min(100, Math.round(current / total * 100))}%`;
+		} else {
+			bar.classList.add('unknown');
+			fill.style.width = '';
+		}
+	}
+
+	function showFailure(text, err, retry) {
+		failed = true;
+		console.error(err);
+		bar.style.visibility = 'hidden';
+		while (notice.lastChild) {
+			notice.removeChild(notice.lastChild);
+		}
+		notice.appendChild(document.createTextNode(text));
+		let detail = '';
+		if (err instanceof Error) {
+			detail = err.message;
+		} else if (typeof err === 'string') {
+			detail = err;
+		}
+		if (detail) {
+			const small = document.createElement('small');
+			small.appendChild(document.createTextNode(detail));
+			notice.appendChild(small);
+		}
+		if (retry) {
+			const hint = document.createElement('small');
+			hint.style.color = '#4df2ff';
+			hint.style.fontSize = '15px';
+			hint.appendChild(document.createTextNode(TEXT.retry));
+			notice.appendChild(hint);
+			let going = false;
+			const reload = () => {
+				if (failed && !going) {
+					going = true;
+					window.location.reload();
+				}
+			};
+			setTimeout(() => {
+				splash.addEventListener('click', reload);
+				splash.addEventListener('touchend', reload);
+			}, 400);
+		}
+		notice.style.display = 'block';
+	}
+
+	if (apple[0] > 0 && (apple[0] < 16 || (apple[0] === 16 && apple[1] < 4))) {
+		showFailure(TEXT.old, `Safari / iOS ${apple[0]}.${apple[1]}`, false);
+		return;
+	}
+
+	if (typeof Engine === 'undefined') {
+		showFailure(TEXT.failed, 'index.js', true);
+		return;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+	if (missing.length !== 0) {
+		showFailure(TEXT.missing, missing.join(', '), false);
+		return;
+	}
+
+	window.addEventListener('unhandledrejection', (evt) => {
+		if (starting && !failed) {
+			showFailure(TEXT.failed, evt.reason, true);
+		}
+	});
+
+	const engine = new Engine(GODOT_CONFIG);
+	setProgress(0, 0);
+	engine.startGame({
+		'onProgress': setProgress,
+	}).then(() => {
+		starting = false;
+		failed = false;
+		notice.style.display = 'none';
+		bar.style.visibility = 'hidden';
+		setTimeout(hideSplash, READY_FALLBACK_MS);
+	}, (err) => {
+		starting = false;
+		showFailure(TEXT.failed, err, true);
+	});
+}());
+		</script>
+	</body>
+</html>
+
